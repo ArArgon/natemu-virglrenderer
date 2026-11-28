@@ -268,9 +268,8 @@ vkr_context_submit_cmd(struct vkr_context *ctx, const void *buffer, size_t size)
 }
 
 static inline void
-vkr_context_free_resource(struct hash_entry *entry)
+vkr_context_free_resource_data(struct vkr_resource *res)
 {
-   struct vkr_resource *res = entry->data;
    if (res->fd_type == VIRGL_RESOURCE_FD_SHM) {
       munmap(res->u.data, res->size);
       if (res->shm_fd >= 0)
@@ -278,6 +277,12 @@ vkr_context_free_resource(struct hash_entry *entry)
    } else if (res->u.fd >= 0)
       close(res->u.fd);
    free(res);
+}
+
+static inline void
+vkr_context_free_resource(struct hash_entry *entry)
+{
+   vkr_context_free_resource_data(entry->data);
 }
 
 static inline bool
@@ -292,16 +297,24 @@ vkr_context_add_resource(struct vkr_context *ctx, struct vkr_resource *res)
    return entry;
 }
 
-static inline void
-vkr_context_remove_resource(struct vkr_context *ctx, uint32_t res_id)
+/* Removes res_id from the table and returns it: from here no lookup finds it, and a
+ * vkSetReplyCommandStreamMESA on a ring thread, which binds under resource_mutex, has
+ * either bound it already or will fail.  The caller checks the streams, then frees it.
+ */
+static struct vkr_resource *
+vkr_context_unpublish_resource(struct vkr_context *ctx, uint32_t res_id)
 {
+   struct vkr_resource *res = NULL;
+
    mtx_lock(&ctx->resource_mutex);
    struct hash_entry *entry = _mesa_hash_table_search(ctx->resource_table, &res_id);
    if (likely(entry)) {
-      vkr_context_free_resource(entry);
+      res = entry->data;
       _mesa_hash_table_remove(ctx->resource_table, entry);
    }
    mtx_unlock(&ctx->resource_mutex);
+
+   return res;
 }
 
 static bool
@@ -493,7 +506,10 @@ vkr_context_import_resource(struct vkr_context *ctx,
 void
 vkr_context_destroy_resource(struct vkr_context *ctx, uint32_t res_id)
 {
-   struct vkr_resource *res = vkr_context_get_resource(ctx, res_id);
+   /* Unpublish first: checking the streams before the removal let a ring thread bind the
+    * resource between the check and the free.
+    */
+   struct vkr_resource *res = vkr_context_unpublish_resource(ctx, res_id);
    if (!res)
       return;
 
@@ -516,7 +532,7 @@ vkr_context_destroy_resource(struct vkr_context *ctx, uint32_t res_id)
    }
    mtx_unlock(&ctx->ring_mutex);
 
-   vkr_context_remove_resource(ctx, res_id);
+   vkr_context_free_resource_data(res);
 }
 
 void

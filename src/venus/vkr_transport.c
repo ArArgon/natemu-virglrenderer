@@ -17,15 +17,23 @@ vkr_dispatch_vkSetReplyCommandStreamMESA(
    struct vn_command_vkSetReplyCommandStreamMESA *args)
 {
    struct vkr_context *ctx = dispatch->data;
-   struct vkr_resource *res = vkr_context_get_resource(ctx, args->pStream->resourceId);
-   if (!res || res->fd_type != VIRGL_RESOURCE_FD_SHM) {
+   struct vkr_cs_encoder *enc = (struct vkr_cs_encoder *)dispatch->encoder;
+
+   /* Look up, check and bind under resource_mutex: vkr_context_destroy_resource, on
+    * another thread, removes the resource under it before checking the streams.
+    */
+   mtx_lock(&ctx->resource_mutex);
+   struct vkr_resource *res =
+      vkr_context_get_resource_locked(ctx, args->pStream->resourceId);
+   const bool valid = res && res->fd_type == VIRGL_RESOURCE_FD_SHM;
+   if (valid)
+      vkr_cs_encoder_set_stream(enc, res, args->pStream->offset, args->pStream->size);
+   mtx_unlock(&ctx->resource_mutex);
+
+   if (!valid) {
       vkr_log("failed to set reply stream: invalid res_id %u", args->pStream->resourceId);
       vkr_context_set_fatal(ctx);
-      return;
    }
-
-   struct vkr_cs_encoder *enc = (struct vkr_cs_encoder *)dispatch->encoder;
-   vkr_cs_encoder_set_stream(enc, res, args->pStream->offset, args->pStream->size);
 }
 
 static void
