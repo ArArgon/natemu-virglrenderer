@@ -12,10 +12,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#ifdef __APPLE__
-#include <pthread/qos.h>
-#endif
-
 #include "virtgpu_drm.h"
 
 #include "server/render_protocol.h"
@@ -24,6 +20,7 @@
 #include "virgl_fence.h"
 
 #include "proxy_client.h"
+#include "virgl_thread_class.h"
 
 struct proxy_fence {
    uint32_t flags;
@@ -184,14 +181,9 @@ proxy_context_sync_thread(void *arg)
 {
    struct proxy_context *ctx = arg;
 
-#ifdef __APPLE__
-   /* It retires the fences the guest waits on: run at the user-initiated
-    * class, as the render server and its workers do (server/main.c). It takes
-    * effect when the VMM process has a task role, which lifts the default cap on
-    * a spawned process's threads.
-    */
-   pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
-#endif
+   /* it retires the fences the guest waits on */
+   virgl_thread_serves_guest();
+
    struct pollfd poll_fds[2] = {
       [0] = {
          .fd = ctx->sync_thread.fence_eventfd,

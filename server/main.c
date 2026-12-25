@@ -5,11 +5,11 @@
 
 #include "render_context.h"
 #include "render_server.h"
+#include "virgl_thread_class.h"
 
 #ifdef __APPLE__
 #include <mach/mach.h>
 #include <mach/task_policy.h>
-#include <pthread/qos.h>
 #endif
 
 /* The main process is the server process.  It enters render_server_main and
@@ -43,14 +43,13 @@ main(int argc, char **argv)
     * task role, and macOS caps its threads at the default QoS class. They then
     * share the CPU equally with any busy process, and under load the guest's
     * frame rate falls by an order of magnitude. Take an application role, which
-    * lifts the cap, and the user-initiated class. A new thread starts at the
-    * default class, so the ring and queue threads set their own.
+    * lifts the cap.
     */
    task_category_policy_data_t role = { .role = TASK_DEFAULT_APPLICATION };
    task_policy_set(mach_task_self(), TASK_CATEGORY_POLICY, (task_policy_t)&role,
                    TASK_CATEGORY_POLICY_COUNT);
-   pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
 #endif
+   virgl_thread_serves_guest();
 
    struct render_context_args ctx_args;
    bool ok = render_server_main(argc, argv, &ctx_args);

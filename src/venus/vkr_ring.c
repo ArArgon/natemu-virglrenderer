@@ -6,15 +6,14 @@
 #include "vkr_ring.h"
 
 #include <stdio.h>
-#ifdef __APPLE__
-#include <pthread/qos.h>
-#else
+#ifndef __APPLE__
 #include <sys/resource.h>
 #endif
 #include <time.h>
 
 #include "venus-protocol/vn_protocol_renderer_dispatches.h"
 
+#include "virgl_thread_class.h"
 #include "vkr_context.h"
 
 static inline void *
@@ -259,17 +258,14 @@ vkr_ring_thread(void *arg)
    snprintf(thread_name, ARRAY_SIZE(thread_name), "vkr-ring-%d", ctx->ctx_id);
    u_thread_setname(thread_name);
 #ifdef __APPLE__
-   /* A new thread starts at the default QoS class; run at the user-initiated
-    * class, as the worker's main thread does (server/main.c).
-    *
-    * On macOS setpriority(PRIO_PROCESS, 0, prio) renices the whole process, not
+   /* On macOS setpriority(PRIO_PROCESS, 0, prio) renices the whole process, not
     * the calling thread, and an unprivileged process can never lower its nice
     * value again. Lower only this thread's QoS class for a positive guest nice
-    * value instead; a negative one stays at the user-initiated class like a
-    * request for a high priority without CAP_SYS_NICE on Linux.
+    * value instead; a negative one changes nothing, like a request for a high
+    * priority without CAP_SYS_NICE on Linux.
     */
    pthread_set_qos_class_self_np(
-      ring->prio_valid && ring->prio > 0 ? QOS_CLASS_UTILITY : QOS_CLASS_USER_INITIATED,
+      ring->prio_valid && ring->prio > 0 ? QOS_CLASS_UTILITY : VIRGL_SERVING_THREAD_QOS,
       0);
 #else
    if (ring->prio_valid) {

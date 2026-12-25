@@ -14,6 +14,7 @@
 
 #define XXH_INLINE_ALL
 #include "util/xxhash.h"
+#include "virgl_thread_class.h"
 
 #include "vkr_acceleration_structure.h"
 #include "vkr_buffer.h"
@@ -650,6 +651,8 @@ vkr_context_ring_monitor_thread(void *arg)
    char thread_name[16];
    snprintf(thread_name, ARRAY_SIZE(thread_name), "vkr-ringmon-%d", ctx->ctx_id);
    u_thread_setname(thread_name);
+   /* it tells the guest that the rings are alive: when it is late, the guest gives up */
+   virgl_thread_serves_guest();
 
    struct timespec abs_ts;
    int ret = thrd_busy;
