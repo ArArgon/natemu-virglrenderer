@@ -10,6 +10,10 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
+
 #include "util/u_thread.h"
 #include "virgl_util.h"
 
@@ -76,6 +80,10 @@ render_context_fence_thread(void *arg)
    struct render_context *ctx = arg;
 
    u_thread_setname("virgl-fence");
+#ifdef __APPLE__
+   /* It passes on the fences the guest waits on: see main */
+   pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#endif
 
    /* Tell the proxy that the socket has arrived, see render_protocol.h.  When
     * this fails the proxy is gone, and the read below ends the thread. */
