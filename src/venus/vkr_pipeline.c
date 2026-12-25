@@ -69,7 +69,20 @@ static void
 vkr_dispatch_vkCreatePipelineCache(struct vn_dispatch_context *dispatch,
                                    struct vn_command_vkCreatePipelineCache *args)
 {
-   vkr_pipeline_cache_create_and_add(dispatch->data, args);
+   const VkDevice device = args->device;
+
+   /* The data only saves time, but MoltenVK returns an error for some that it wrote
+    * itself (after a shader failed to compile).  The client does not wait for the
+    * result: start with an empty cache rather than lose the context on its next use.
+    */
+   if (!vkr_pipeline_cache_create_and_add(dispatch->data, args) &&
+       args->pCreateInfo->initialDataSize) {
+      VkPipelineCacheCreateInfo *info = (VkPipelineCacheCreateInfo *)args->pCreateInfo;
+      info->initialDataSize = 0;
+      info->pInitialData = NULL;
+      args->device = device;
+      vkr_pipeline_cache_create_and_add(dispatch->data, args);
+   }
 }
 
 static void
