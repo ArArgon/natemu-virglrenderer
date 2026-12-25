@@ -26,7 +26,17 @@ VKR_DEFINE_OBJECT_CAST(pipeline_cache, VK_OBJECT_TYPE_PIPELINE_CACHE, VkPipeline
 struct vkr_pipeline {
    struct vkr_object base;
 };
-VKR_DEFINE_OBJECT_CAST(pipeline, VK_OBJECT_TYPE_PIPELINE, VkPipeline)
+
+/* Like VKR_DEFINE_OBJECT_CAST, but the driver handle of a placeholder is null, see
+ * vkr_pipeline_is_placeholder.
+ */
+static inline struct vkr_pipeline *
+vkr_pipeline_from_handle(VkPipeline handle)
+{
+   struct vkr_pipeline *obj = (struct vkr_pipeline *)(uintptr_t)handle;
+   assert(!obj || (obj->base.type == VK_OBJECT_TYPE_PIPELINE && obj->base.id));
+   return obj;
+}
 
 /* A pipeline the driver failed to create: the object exists for the guest, its
  * driver handle is VK_NULL_HANDLE (see vkr_pipeline_add_placeholders).
