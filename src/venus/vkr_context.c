@@ -189,9 +189,11 @@ static inline void
 vkr_context_free_resource(struct hash_entry *entry)
 {
    struct vkr_resource *res = entry->data;
-   if (res->fd_type == VIRGL_RESOURCE_FD_SHM)
+   if (res->fd_type == VIRGL_RESOURCE_FD_SHM) {
       munmap(res->u.data, res->size);
-   else if (res->u.fd >= 0)
+      if (res->shm_fd >= 0)
+         close(res->shm_fd);
+   } else if (res->u.fd >= 0)
       close(res->u.fd);
    free(res);
 }
@@ -238,12 +240,15 @@ vkr_context_import_resource_internal(struct vkr_context *ctx,
    res->fd_type = fd_type;
    res->size = blob_size;
 
-   /* fd and mmap_ptr cannot be valid at the same time, but allowed to be -1 and NULL */
-   assert(fd < 0 || !mmap_ptr);
-   if (mmap_ptr)
+   /* a shm is always mapped, and has an fd only when it can be imported as memory */
+   assert((fd_type == VIRGL_RESOURCE_FD_SHM) == !!mmap_ptr);
+   if (mmap_ptr) {
       res->u.data = mmap_ptr;
-   else
+      res->shm_fd = fd;
+   } else {
       res->u.fd = fd;
+      res->shm_fd = -1;
+   }
 
    if (!vkr_context_add_resource(ctx, res)) {
       free(res);
@@ -266,13 +271,10 @@ vkr_context_import_resource_from_shm(struct vkr_context *ctx,
       return false;
 
    if (!vkr_context_import_resource_internal(ctx, res_id, blob_size,
-                                             VIRGL_RESOURCE_FD_SHM, -1, mmap_ptr)) {
+                                             VIRGL_RESOURCE_FD_SHM, fd, mmap_ptr)) {
       munmap(mmap_ptr, blob_size);
       return false;
    }
-
-   /* The caller hands over the fd on success, and the mapping does not need it. */
-   close(fd);
 
    return true;
 }
@@ -340,15 +342,7 @@ vkr_context_create_resource_from_device_memory(struct vkr_context *ctx,
     * - vkGetMemoryFdPropertiesKHR for dma_buf fd properties query
     */
    int res_fd = -1;
-   enum virgl_resource_fd_type res_fd_type = blob.type;
-   if (blob.type == VIRGL_RESOURCE_FD_SHM) {
-      /* A shm vkr_resource is one this context has mapped, for guest commands
-       * to be read from and replies to be written to.  The shm behind a device
-       * memory is mapped by the device memory alone and cannot be imported, so
-       * the resource has no mapping and needs no fd.
-       */
-      res_fd_type = VIRGL_RESOURCE_FD_INVALID;
-   } else if (mem->might_export) {
+   if (mem->might_export) {
       res_fd = os_dupfd_cloexec(blob.u.fd);
       if (res_fd < 0) {
          close(blob.u.fd);
@@ -356,8 +350,22 @@ vkr_context_create_resource_from_device_memory(struct vkr_context *ctx,
       }
    }
 
-   if (!vkr_context_import_resource_internal(ctx, res_id, blob_size, res_fd_type, res_fd,
-                                             NULL)) {
+   void *mmap_ptr = NULL;
+   if (blob.type == VIRGL_RESOURCE_FD_SHM) {
+      mmap_ptr =
+         mmap(NULL, blob_size, PROT_WRITE | PROT_READ, MAP_SHARED, blob.u.fd, 0);
+      if (mmap_ptr == MAP_FAILED) {
+         if (res_fd >= 0)
+            close(res_fd);
+         close(blob.u.fd);
+         return false;
+      }
+   }
+
+   if (!vkr_context_import_resource_internal(ctx, res_id, blob_size, blob.type, res_fd,
+                                             mmap_ptr)) {
+      if (mmap_ptr)
+         munmap(mmap_ptr, blob_size);
       if (res_fd >= 0)
          close(res_fd);
       close(blob.u.fd);
