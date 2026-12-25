@@ -184,6 +184,19 @@ proxy_socket_recvmsg(struct proxy_socket *socket, struct msghdr *msg)
       }
 
       if (!want && state == SOCKET_STATE_HEADER) {
+         /* the length is the peer's word: it must not exceed our buffer */
+         if (unlikely(ntohl(hdr.length) != msg->msg_iov[0].iov_len)) {
+            proxy_log("invalid message length %u", ntohl(hdr.length));
+
+            _msg.msg_controllen = _msg_controllen;
+            int fd_count;
+            const int *fds = get_received_fds(&_msg, &fd_count);
+            for (int i = 0; i < fd_count; i++)
+               close(fds[i]);
+
+            return false;
+         }
+
          want = ntohl(hdr.length);
          _msg.msg_iov[0].iov_base = msg->msg_iov[0].iov_base;
          _msg.msg_iov[0].iov_len = want;
