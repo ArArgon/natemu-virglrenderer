@@ -265,8 +265,14 @@ proxy_socket_receive_reply_internal(struct proxy_socket *socket,
       memset(cmsg, 0, sizeof(*cmsg));
    }
 
-   if (!proxy_socket_recvmsg(socket, &msg))
+   if (!proxy_socket_recvmsg(socket, &msg)) {
+      /* Part of the reply may still be in the socket (e.g. no free fd to
+       * receive into), and the next receive would take it for its own reply.
+       * Nothing can be paired up again: end the connection.
+       */
+      shutdown(socket->fd, SHUT_RDWR);
       return false;
+   }
 
    if (max_fd_count) {
       int received_fd_count;
