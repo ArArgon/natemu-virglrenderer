@@ -22,15 +22,27 @@ vkr_get_fd_info_from_resource_info(struct vkr_context *ctx,
                                    const VkImportMemoryResourceInfoMESA *res_info,
                                    VkImportMemoryFdInfoKHR *out)
 {
-   struct vkr_resource *res = vkr_context_get_resource(ctx, res_info->resourceId);
-   if (!res) {
+   /* The context's thread can destroy the resource as soon as resource_mutex is dropped:
+    * take what is needed, and a descriptor of our own, under it.
+    */
+   mtx_lock(&ctx->resource_mutex);
+   const struct vkr_resource *res =
+      vkr_context_get_resource_locked(ctx, res_info->resourceId);
+   const bool found = res;
+   const enum virgl_resource_fd_type fd_type = res ? res->fd_type : VIRGL_RESOURCE_FD_INVALID;
+   const bool importable =
+      fd_type == VIRGL_RESOURCE_FD_DMABUF || fd_type == VIRGL_RESOURCE_FD_OPAQUE;
+   const int fd = importable ? os_dupfd_cloexec(res->u.fd) : -1;
+   mtx_unlock(&ctx->resource_mutex);
+
+   if (!found) {
       vkr_log("failed to import resource: invalid res_id %u", res_info->resourceId);
       vkr_context_set_fatal(ctx);
       return false;
    }
 
    VkExternalMemoryHandleTypeFlagBits handle_type;
-   switch (res->fd_type) {
+   switch (fd_type) {
    case VIRGL_RESOURCE_FD_DMABUF:
       handle_type = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
       break;
@@ -41,7 +53,6 @@ vkr_get_fd_info_from_resource_info(struct vkr_context *ctx,
       return false;
    }
 
-   int fd = os_dupfd_cloexec(res->u.fd);
    if (fd < 0)
       return false;
 
@@ -248,8 +259,8 @@ vkr_gbm_get_fd_info_from_allocation_info(UNUSED struct vkr_physical_device *phys
 
 #endif /* ENABLE_GBM_ALLOCATION */
 
-/* Takes a new shm, or with import_fd >= 0 maps that one again: the pages are the same,
- * the lifetime is the caller's own.
+/* Takes a new shm, or with import_fd >= 0 maps that one again: the pages are the same.
+ * It owns import_fd, and closes it on failure too.
  */
 static struct vkr_shm *
 vkr_shm_alloc(uint64_t size, int import_fd)
@@ -259,14 +270,19 @@ vkr_shm_alloc(uint64_t size, int import_fd)
 
    struct stat st;
    if (import_fd >= 0 && (!size || size > SIZE_MAX - page_size || fstat(import_fd, &st) ||
-                          (uint64_t)st.st_size < aligned_size))
+                          (uint64_t)st.st_size < aligned_size)) {
+      close(import_fd);
       return NULL;
+   }
 
    struct vkr_shm *shm = calloc(1, sizeof(*shm));
-   if (!shm)
+   if (!shm) {
+      if (import_fd >= 0)
+         close(import_fd);
       return NULL;
+   }
 
-   shm->fd = import_fd >= 0 ? os_dupfd_cloexec(import_fd)
+   shm->fd = import_fd >= 0 ? import_fd
                             : os_create_anonymous_file(aligned_size, "vkr-host-mem");
    if (shm->fd < 0) {
       free(shm);
@@ -324,11 +340,16 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
    if (prev_of_res_info) {
       res_info = (VkImportMemoryResourceInfoMESA *)prev_of_res_info->pNext;
 
-      /* when dma_buf is emulated the resource is a shm, imported as host memory below */
-      struct vkr_resource *res = vkr_context_get_resource(ctx, res_info->resourceId);
+      /* when dma_buf is emulated the resource is a shm, imported as host memory below;
+       * see vkr_get_fd_info_from_resource_info for the lock
+       */
+      mtx_lock(&ctx->resource_mutex);
+      const struct vkr_resource *res =
+         vkr_context_get_resource_locked(ctx, res_info->resourceId);
       if (physical_dev->is_dma_buf_emulated && res &&
-          res->fd_type == VIRGL_RESOURCE_FD_SHM)
-         import_shm_fd = res->shm_fd;
+          res->fd_type == VIRGL_RESOURCE_FD_SHM && res->shm_fd >= 0)
+         import_shm_fd = os_dupfd_cloexec(res->shm_fd);
+      mtx_unlock(&ctx->resource_mutex);
 
       if (import_shm_fd >= 0) {
          prev_of_res_info->pNext = res_info->pNext;
@@ -583,8 +604,11 @@ vkr_dispatch_vkGetMemoryResourcePropertiesMESA(
    struct vkr_device *dev = vkr_device_from_handle(args->device);
    struct vn_device_proc_table *vk = &dev->proc_table;
 
-   struct vkr_resource *res = vkr_context_get_resource(ctx, args->resourceId);
+   /* held over the query: the resource stays alive until it is released */
+   mtx_lock(&ctx->resource_mutex);
+   const struct vkr_resource *res = vkr_context_get_resource_locked(ctx, args->resourceId);
    if (!res) {
+      mtx_unlock(&ctx->resource_mutex);
       vkr_log("failed to query resource props: invalid res_id %u", args->resourceId);
       vkr_context_set_fatal(ctx);
       return;
@@ -593,6 +617,7 @@ vkr_dispatch_vkGetMemoryResourcePropertiesMESA(
    const bool is_shm = dev->physical_device->is_dma_buf_emulated &&
                        res->fd_type == VIRGL_RESOURCE_FD_SHM && res->shm_fd >= 0;
    if (res->fd_type != VIRGL_RESOURCE_FD_DMABUF && !is_shm) {
+      mtx_unlock(&ctx->resource_mutex);
       args->ret = VK_ERROR_INVALID_EXTERNAL_HANDLE;
       return;
    }
@@ -617,6 +642,8 @@ vkr_dispatch_vkGetMemoryResourcePropertiesMESA(
       args->ret = vk->GetMemoryFdPropertiesKHR(args->device, handle_type, res->u.fd,
                                                &mem_fd_props);
    }
+   const uint64_t res_size = res->size;
+   mtx_unlock(&ctx->resource_mutex);
    if (args->ret != VK_SUCCESS)
       return;
 
@@ -628,7 +655,7 @@ vkr_dispatch_vkGetMemoryResourcePropertiesMESA(
       vkr_find_struct(args->pMemoryResourceProperties->pNext,
                       VK_STRUCTURE_TYPE_MEMORY_RESOURCE_ALLOCATION_SIZE_PROPERTIES_MESA);
    if (alloc_size_props)
-      alloc_size_props->allocationSize = res->size;
+      alloc_size_props->allocationSize = res_size;
 }
 
 void
