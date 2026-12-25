@@ -952,8 +952,9 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
 static void
 vkr_emulate_dma_buf_memory_properties(VkExternalMemoryProperties *props)
 {
-   props->externalMemoryFeatures = VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT;
-   props->exportFromImportedHandleTypes = 0;
+   props->externalMemoryFeatures =
+      VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT | VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT;
+   props->exportFromImportedHandleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
    props->compatibleHandleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
 }
 
@@ -1018,8 +1019,7 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
       if (ext_info &&
           ext_info->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT) {
          /* exported memory is imported host memory */
-         if (physical_dev->has_device_memory_type &&
-             args->pImageFormatInfo->tiling != VK_IMAGE_TILING_LINEAR) {
+         if (args->pImageFormatInfo->tiling != VK_IMAGE_TILING_LINEAR) {
             args->ret = VK_ERROR_FORMAT_NOT_SUPPORTED;
             return;
          }

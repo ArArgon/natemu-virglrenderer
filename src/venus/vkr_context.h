@@ -31,6 +31,11 @@ struct vkr_resource {
       uint8_t *data;
    } u;
 
+   /* when fd_type is shm: the shm itself, so that vkAllocateMemory can import it,
+    * or -1
+    */
+   int shm_fd;
+
    size_t size;
 };
 
