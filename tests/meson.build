@@ -74,6 +74,13 @@ foreach t : tests
    test(t[0], test_virgl)
 endforeach
 
+if with_render_server
+   test('test_proxy_socket',
+        executable('test_proxy_socket', 'test_proxy_socket.c',
+                   include_directories : include_directories('../src'),
+                   dependencies : libvirgl_dep))
+endif
+
 # For some unknown reason running this test in paralel with the others
 # breaks some tests, so run it sequentially until we figure out what
 # goes wrong

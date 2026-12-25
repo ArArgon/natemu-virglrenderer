@@ -115,6 +115,15 @@ get_received_fds(const struct msghdr *msg, int *out_count)
    return (const int *)CMSG_DATA(cmsg);
 }
 
+static void
+close_received_fds(const struct msghdr *msg)
+{
+   int fd_count;
+   const int *fds = get_received_fds(msg, &fd_count);
+   for (int i = 0; i < fd_count; i++)
+      close(fds[i]);
+}
+
 #ifdef __APPLE__
 enum socket_state {
    SOCKET_STATE_FIRST_MSG,
@@ -140,41 +149,44 @@ proxy_socket_recvmsg(struct proxy_socket *socket, struct msghdr *msg)
       .msg_control = msg->msg_control,
       .msg_controllen = msg->msg_controllen,
    };
-   socklen_t _msg_controllen;
+   char later_control[CMSG_SPACE(sizeof(int) * PROXY_SOCKET_MAX_FD_COUNT)];
 
    assert(msg->msg_iovlen == 1);
 
+   /* msg keeps the control data of the first message; none is received yet */
+   msg->msg_controllen = 0;
+
    do {
+      if (state != SOCKET_STATE_FIRST_MSG)
+         _msg.msg_controllen = sizeof(later_control);
+
       const ssize_t s = recvmsg(socket->fd, &_msg, MSG_CMSG_CLOEXEC);
       if (unlikely(s < 0)) {
          if (errno == EAGAIN || errno == EINTR)
             continue;
 
          proxy_log("failed to receive message: %s", strerror(errno));
-         return false;
+         goto fail;
       }
       if (unlikely(s == 0)) {
          proxy_log("socket disconnected");
-         return false;
+         goto fail;
       }
 
       if (state == SOCKET_STATE_FIRST_MSG) {
-         _msg_controllen = _msg.msg_controllen;
+         msg->msg_controllen = _msg.msg_controllen;
+         _msg.msg_control = later_control;
          state = SOCKET_STATE_HEADER;
-      } else {
-         /* retain the cmsg from first message */
-         assert(_msg.msg_controllen == 0);
+      } else if (unlikely(_msg.msg_controllen)) {
+         /* an honest peer sends control data with the first message only */
+         proxy_log("failed to receive message: unexpected control data");
+         close_received_fds(&_msg);
+         goto fail;
       }
 
       if (unlikely(_msg.msg_flags & MSG_CTRUNC)) {
          proxy_log("failed to receive message: truncated");
-
-         int fd_count;
-         const int *fds = get_received_fds(&_msg, &fd_count);
-         for (int i = 0; i < fd_count; i++)
-            close(fds[i]);
-
-         return false;
+         goto fail;
       }
 
       if (s <= want) {
@@ -187,14 +199,7 @@ proxy_socket_recvmsg(struct proxy_socket *socket, struct msghdr *msg)
          /* the length is the peer's word: it must not exceed our buffer */
          if (unlikely(ntohl(hdr.length) != msg->msg_iov[0].iov_len)) {
             proxy_log("invalid message length %u", ntohl(hdr.length));
-
-            _msg.msg_controllen = _msg_controllen;
-            int fd_count;
-            const int *fds = get_received_fds(&_msg, &fd_count);
-            for (int i = 0; i < fd_count; i++)
-               close(fds[i]);
-
-            return false;
+            goto fail;
          }
 
          want = ntohl(hdr.length);
@@ -202,10 +207,13 @@ proxy_socket_recvmsg(struct proxy_socket *socket, struct msghdr *msg)
          _msg.msg_iov[0].iov_len = want;
          state = SOCKET_STATE_DATA;
       } else if (!want && state == SOCKET_STATE_DATA) {
-         msg->msg_controllen = _msg_controllen;
-         break;
+         return true;
       }
    } while (true);
+
+fail:
+   close_received_fds(msg);
+   return false;
 #else
    do {
       const ssize_t s = recvmsg(socket->fd, msg, MSG_CMSG_CLOEXEC);
@@ -221,20 +229,13 @@ proxy_socket_recvmsg(struct proxy_socket *socket, struct msghdr *msg)
       if (unlikely((msg->msg_flags & (MSG_TRUNC | MSG_CTRUNC)) ||
                    msg->msg_iov[0].iov_len != (size_t)s)) {
          proxy_log("failed to receive message: truncated or incomplete");
-
-         int fd_count;
-         const int *fds = get_received_fds(msg, &fd_count);
-         for (int i = 0; i < fd_count; i++)
-            close(fds[i]);
-
+         close_received_fds(msg);
          return false;
       }
 
       return true;
    } while (true);
 #endif
-
-   return true;
 }
 
 static bool
@@ -246,6 +247,12 @@ proxy_socket_receive_reply_internal(struct proxy_socket *socket,
                                     int *out_fd_count)
 {
    assert(data && size);
+   assert(!max_fd_count || (fds && max_fd_count <= PROXY_SOCKET_MAX_FD_COUNT));
+
+   /* Always with room for fds, also when none is expected: macOS leaves those that do
+    * not fit open in this process, where nothing knows them.
+    */
+   char cmsg_buf[CMSG_SPACE(sizeof(*fds) * PROXY_SOCKET_MAX_FD_COUNT)] = { 0 };
    struct msghdr msg = {
       .msg_iov =
          &(struct iovec){
@@ -253,17 +260,9 @@ proxy_socket_receive_reply_internal(struct proxy_socket *socket,
             .iov_len = size,
          },
       .msg_iovlen = 1,
+      .msg_control = cmsg_buf,
+      .msg_controllen = sizeof(cmsg_buf),
    };
-
-   char cmsg_buf[CMSG_SPACE(sizeof(*fds) * PROXY_SOCKET_MAX_FD_COUNT)];
-   if (max_fd_count) {
-      assert(fds && max_fd_count <= PROXY_SOCKET_MAX_FD_COUNT);
-      msg.msg_control = cmsg_buf;
-      msg.msg_controllen = CMSG_SPACE(sizeof(*fds) * max_fd_count);
-
-      struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg);
-      memset(cmsg, 0, sizeof(*cmsg));
-   }
 
    if (!proxy_socket_recvmsg(socket, &msg)) {
       /* Part of the reply may still be in the socket (e.g. no free fd to
@@ -274,16 +273,19 @@ proxy_socket_receive_reply_internal(struct proxy_socket *socket,
       return false;
    }
 
-   if (max_fd_count) {
-      int received_fd_count;
-      const int *received_fds = get_received_fds(&msg, &received_fd_count);
-      assert(received_fd_count <= max_fd_count);
-
-      memcpy(fds, received_fds, sizeof(*fds) * received_fd_count);
-      *out_fd_count = received_fd_count;
-   } else if (out_fd_count) {
-      *out_fd_count = 0;
+   int received_fd_count;
+   const int *received_fds = get_received_fds(&msg, &received_fd_count);
+   if (unlikely(received_fd_count > max_fd_count)) {
+      proxy_log("received %d fds, at most %d expected", received_fd_count, max_fd_count);
+      close_received_fds(&msg);
+      shutdown(socket->fd, SHUT_RDWR);
+      return false;
    }
+
+   if (received_fd_count)
+      memcpy(fds, received_fds, sizeof(*fds) * received_fd_count);
+   if (out_fd_count)
+      *out_fd_count = received_fd_count;
 
    return true;
 }
