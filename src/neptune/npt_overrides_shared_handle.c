@@ -130,7 +130,46 @@ struct npt_dispatch_idxgiresource1_overrides npt_idxgiresource1_overrides = {
    .CreateSharedHandle = reject_IDXGIResource1_CreateSharedHandle,
 };
 
+/* The guest creates a resource without its initial data and uploads the data
+ * with an update afterwards.  D3D11 promises that an IMMUTABLE resource is
+ * never written after its creation, and DXMT takes the promise: it orders no
+ * command after the upload, so a draw may read the resource still empty (black
+ * textures).  A resource the guest still has to fill is a DEFAULT one. */
+#define NPT_FILLED_LATER(iface, method, pDesc)                                \
+   static HRESULT override_##iface##_##method(                                \
+      UNUSED struct npt_dispatch_context *ctx,                                \
+      struct npt_command_##iface##_##method *args,                            \
+      PFN_##iface##_##method original)                                        \
+   {                                                                          \
+      if (args->pDesc && !args->pInitialData &&                               \
+          args->pDesc->Usage == D3D11_USAGE_IMMUTABLE)                        \
+         *(D3D11_USAGE *)&args->pDesc->Usage = D3D11_USAGE_DEFAULT;           \
+      return original(args->_self, args->pDesc, args->pInitialData,           \
+                      args->NPT_FILLED_LATER_OUT_##method);                   \
+   }
+#define NPT_FILLED_LATER_OUT_CreateBuffer ppBuffer
+#define NPT_FILLED_LATER_OUT_CreateTexture1D ppTexture1D
+#define NPT_FILLED_LATER_OUT_CreateTexture2D ppTexture2D
+#define NPT_FILLED_LATER_OUT_CreateTexture3D ppTexture3D
+#define NPT_FILLED_LATER_OUT_CreateTexture2D1 ppTexture2D
+#define NPT_FILLED_LATER_OUT_CreateTexture3D1 ppTexture3D
+NPT_FILLED_LATER(ID3D11Device, CreateBuffer, pDesc)
+NPT_FILLED_LATER(ID3D11Device, CreateTexture1D, pDesc)
+NPT_FILLED_LATER(ID3D11Device, CreateTexture2D, pDesc)
+NPT_FILLED_LATER(ID3D11Device, CreateTexture3D, pDesc)
+NPT_FILLED_LATER(ID3D11Device3, CreateTexture2D1, pDesc1)
+NPT_FILLED_LATER(ID3D11Device3, CreateTexture3D1, pDesc1)
+
+struct npt_dispatch_id3d11device3_overrides npt_id3d11device3_overrides = {
+   .CreateTexture2D1 = override_ID3D11Device3_CreateTexture2D1,
+   .CreateTexture3D1 = override_ID3D11Device3_CreateTexture3D1,
+};
+
 struct npt_dispatch_id3d11device_overrides npt_id3d11device_overrides = {
+   .CreateBuffer = override_ID3D11Device_CreateBuffer,
+   .CreateTexture1D = override_ID3D11Device_CreateTexture1D,
+   .CreateTexture2D = override_ID3D11Device_CreateTexture2D,
+   .CreateTexture3D = override_ID3D11Device_CreateTexture3D,
    .OpenSharedResource = reject_ID3D11Device_OpenSharedResource,
 };
 
