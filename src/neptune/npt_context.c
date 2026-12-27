@@ -1818,7 +1818,9 @@ npt_context_create_resource(struct npt_context *ctx,
       *out_blob = (struct virgl_context_blob){
          .type = pb->fd_type,
          .u.fd = pb->fd,
-         .map_info = 0,
+         /* A shared-memory export is ordinary cached memory: a guest kernel
+          * without VirGL copies blt presents out of it. */
+         .map_info = pb->fd_type == VIRGL_RESOURCE_FD_SHM ? VIRGL_RENDERER_MAP_CACHE_CACHED : 0,
          .export_format = pb->virgl_format,
       };
       free(pb);
