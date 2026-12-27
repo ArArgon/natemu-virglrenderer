@@ -69,6 +69,23 @@ npt_override_ID3D11Device_CreateTexture2D(
    struct npt_dispatch_context *ctx,
    struct npt_command_ID3D11Device_CreateTexture2D *args,
    PFN_ID3D11Device_CreateTexture2D original);
+/* A resource the guest fills after its creation is not an immutable one
+ * (npt_overrides_d3d11_texture.c, where the textures' are too). */
+HRESULT
+npt_override_ID3D11Device_CreateBuffer(
+   struct npt_dispatch_context *ctx,
+   struct npt_command_ID3D11Device_CreateBuffer *args,
+   PFN_ID3D11Device_CreateBuffer original);
+HRESULT
+npt_override_ID3D11Device_CreateTexture1D(
+   struct npt_dispatch_context *ctx,
+   struct npt_command_ID3D11Device_CreateTexture1D *args,
+   PFN_ID3D11Device_CreateTexture1D original);
+HRESULT
+npt_override_ID3D11Device_CreateTexture3D(
+   struct npt_dispatch_context *ctx,
+   struct npt_command_ID3D11Device_CreateTexture3D *args,
+   PFN_ID3D11Device_CreateTexture3D original);
 extern struct npt_dispatch_id3d12pipelinelibrary_overrides
    npt_id3d12pipelinelibrary_overrides;
 extern struct npt_dispatch_id3d12pipelinelibrary1_overrides

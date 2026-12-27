@@ -29,6 +29,58 @@ npt_texture_strips_scanout_bit(uint32_t misc_flags)
           (!lib || lib->backend != NPT_BACKEND_DXVK);
 }
 
+/* The guest creates a resource without its initial data and uploads the data
+ * with an update afterwards.  D3D11 promises that an IMMUTABLE resource is
+ * never written after its creation, and DXMT takes the promise: it orders no
+ * command after the upload, so a draw may read the resource still empty (black
+ * textures).  A resource the guest still has to fill is a DEFAULT one. */
+#define NPT_FILLED_LATER(args, desc)                                          \
+   do {                                                                       \
+      if ((args)->desc && !(args)->pInitialData &&                            \
+          (args)->desc->Usage == D3D11_USAGE_IMMUTABLE)                       \
+         *(D3D11_USAGE *)&(args)->desc->Usage = D3D11_USAGE_DEFAULT;          \
+   } while (0)
+
+HRESULT
+npt_override_ID3D11Device_CreateBuffer(
+   UNUSED struct npt_dispatch_context *ctx,
+   struct npt_command_ID3D11Device_CreateBuffer *args,
+   PFN_ID3D11Device_CreateBuffer original)
+{
+   NPT_FILLED_LATER(args, pDesc);
+   return original(args->_self, args->pDesc, args->pInitialData, args->ppBuffer);
+}
+
+HRESULT
+npt_override_ID3D11Device_CreateTexture1D(
+   UNUSED struct npt_dispatch_context *ctx,
+   struct npt_command_ID3D11Device_CreateTexture1D *args,
+   PFN_ID3D11Device_CreateTexture1D original)
+{
+   NPT_FILLED_LATER(args, pDesc);
+   return original(args->_self, args->pDesc, args->pInitialData, args->ppTexture1D);
+}
+
+HRESULT
+npt_override_ID3D11Device_CreateTexture3D(
+   UNUSED struct npt_dispatch_context *ctx,
+   struct npt_command_ID3D11Device_CreateTexture3D *args,
+   PFN_ID3D11Device_CreateTexture3D original)
+{
+   NPT_FILLED_LATER(args, pDesc);
+   return original(args->_self, args->pDesc, args->pInitialData, args->ppTexture3D);
+}
+
+static HRESULT
+npt_override_ID3D11Device3_CreateTexture3D1(
+   UNUSED struct npt_dispatch_context *ctx,
+   struct npt_command_ID3D11Device3_CreateTexture3D1 *args,
+   PFN_ID3D11Device3_CreateTexture3D1 original)
+{
+   NPT_FILLED_LATER(args, pDesc1);
+   return original(args->_self, args->pDesc1, args->pInitialData, args->ppTexture3D);
+}
+
 HRESULT
 npt_override_ID3D11Device_CreateTexture2D(
    UNUSED struct npt_dispatch_context *ctx,
@@ -37,6 +89,7 @@ npt_override_ID3D11Device_CreateTexture2D(
 {
    const D3D11_TEXTURE2D_DESC *desc = args->pDesc;
    D3D11_TEXTURE2D_DESC own;
+   NPT_FILLED_LATER(args, pDesc);
    if (desc && npt_texture_strips_scanout_bit(desc->MiscFlags)) {
       own = *desc;
       own.MiscFlags &= ~NPT_D3D11_MISC_LINEAR_EXPORT;
@@ -58,6 +111,7 @@ npt_override_ID3D11Device3_CreateTexture2D1(
 {
    const D3D11_TEXTURE2D_DESC1 *desc = args->pDesc1;
    D3D11_TEXTURE2D_DESC1 own;
+   NPT_FILLED_LATER(args, pDesc1);
    if (desc && npt_texture_strips_scanout_bit(desc->MiscFlags)) {
       own = *desc;
       own.MiscFlags &= ~NPT_D3D11_MISC_LINEAR_EXPORT;
@@ -70,4 +124,5 @@ npt_override_ID3D11Device3_CreateTexture2D1(
 
 struct npt_dispatch_id3d11device3_overrides npt_id3d11device3_overrides = {
    .CreateTexture2D1 = npt_override_ID3D11Device3_CreateTexture2D1,
+   .CreateTexture3D1 = npt_override_ID3D11Device3_CreateTexture3D1,
 };

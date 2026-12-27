@@ -134,7 +134,10 @@ struct npt_dispatch_id3d11device_overrides npt_id3d11device_overrides = {
    .OpenSharedResource = reject_ID3D11Device_OpenSharedResource,
    .CreateGeometryShaderWithStreamOutput =
       npt_override_ID3D11Device_CreateGeometryShaderWithStreamOutput,
+   .CreateBuffer = npt_override_ID3D11Device_CreateBuffer,
+   .CreateTexture1D = npt_override_ID3D11Device_CreateTexture1D,
    .CreateTexture2D = npt_override_ID3D11Device_CreateTexture2D,
+   .CreateTexture3D = npt_override_ID3D11Device_CreateTexture3D,
 };
 
 struct npt_dispatch_id3d11device1_overrides npt_id3d11device1_overrides = {
