@@ -981,7 +981,7 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
          if (drm_format_mod->drmFormatModifier == DRM_FORMAT_MOD_LINEAR) {
             /* Remove the struct from the list */
             prev_struct->pNext = drm_format_mod->pNext;
-            vkr_log("emulating DRM_FORMAT_MOD_LINEAR with VK_IMAGE_TILING_LINEAR");
+            virgl_debug("vkr: emulating DRM_FORMAT_MOD_LINEAR with VK_IMAGE_TILING_LINEAR\n");
             pImageFormatInfo->tiling = VK_IMAGE_TILING_LINEAR;
 
             /* don't ask the host for what it does not report */
