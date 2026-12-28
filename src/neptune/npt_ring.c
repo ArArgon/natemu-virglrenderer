@@ -418,9 +418,9 @@ npt_ring_thread(void *arg)
       if (!atomic_exchange(&qos_logged, true)) {
          qos_class_t got = QOS_CLASS_UNSPECIFIED;
          pthread_get_qos_class_np(pthread_self(), &got, NULL);
-         npt_log("ring thread QoS: set rc=%d, effective class=0x%x "
-                 "(USER_INTERACTIVE=0x%x UTILITY=0x%x)", qos_rc, (unsigned)got,
-                 (unsigned)QOS_CLASS_USER_INTERACTIVE, (unsigned)QOS_CLASS_UTILITY);
+         npt_log_debug("ring thread QoS: set rc=%d, effective class=0x%x "
+                       "(USER_INTERACTIVE=0x%x UTILITY=0x%x)", qos_rc, (unsigned)got,
+                       (unsigned)QOS_CLASS_USER_INTERACTIVE, (unsigned)QOS_CLASS_UTILITY);
       }
    }
 #elif !defined(_WIN32)
@@ -993,8 +993,8 @@ npt_ring_create_from_cmd(struct npt_context *ctx,
 
    npt_ring_start(ring);
 
-   npt_log("created ring %" PRIu64 " for context %u (blob res_id=%u)",
-           cmd->ring_id, ctx->ctx_id, cmd->res_id);
+   npt_log_debug("created ring %" PRIu64 " for context %u (blob res_id=%u)",
+                 cmd->ring_id, ctx->ctx_id, cmd->res_id);
    return true;
 }
 

@@ -89,6 +89,11 @@ npt_capset_caps_override(void);
 void
 npt_log(const char *fmt, ...);
 
+/* What happens in normal use: the render server shows it only with
+ * VIRGL_LOG_LEVEL=debug. */
+void
+npt_log_debug(const char *fmt, ...);
+
 int
 npt_cnd_wait_rel_ns(cnd_t *cond, mtx_t *mutex, uint64_t ns);
 

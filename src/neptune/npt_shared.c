@@ -159,10 +159,10 @@ npt_shared_export_handle(struct npt_context *ctx, uint64_t blob_id,
       return NPT_E_FAIL;
    }
 
-   npt_log("shared: exported blob_id=%" PRIu64 " %ux%u fmt=%u mod=0x%016"
-           PRIx64 " pitch=%" PRIu64 " (ctx %u)", blob_id, desc->meta.width,
-           desc->meta.height, desc->meta.dxgi_format, desc->drm_modifier,
-           desc->planes[0].pitch, ctx->ctx_id);
+   npt_log_debug("shared: exported blob_id=%" PRIu64 " %ux%u fmt=%u mod=0x%016"
+                 PRIx64 " pitch=%" PRIu64 " (ctx %u)", blob_id, desc->meta.width,
+                 desc->meta.height, desc->meta.dxgi_format, desc->drm_modifier,
+                 desc->planes[0].pitch, ctx->ctx_id);
    return NPT_S_OK;
 }
 
@@ -358,7 +358,7 @@ npt_shared_open_res(struct npt_context *ctx, uint64_t device_id,
                                is_d3d12 ? NPT_OBJECT_TYPE_ID3D12RESOURCE
                                         : NPT_OBJECT_TYPE_ID3D11TEXTURE2D);
 
-   npt_log("shared: opened res_id=%u -> id 0x%016" PRIx64 " (ctx %u)",
-           cmd->res_id, cmd->mint_object_id, ctx->ctx_id);
+   npt_log_debug("shared: opened res_id=%u -> id 0x%016" PRIx64 " (ctx %u)",
+                 cmd->res_id, cmd->mint_object_id, ctx->ctx_id);
    return NPT_S_OK;
 }

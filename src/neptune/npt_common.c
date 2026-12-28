@@ -67,6 +67,15 @@ npt_log(const char *fmt, ...)
    va_end(va);
 }
 
+void
+npt_log_debug(const char *fmt, ...)
+{
+   va_list va;
+   va_start(va, fmt);
+   virgl_prefixed_logv("npt", VIRGL_LOG_LEVEL_DEBUG, fmt, va);
+   va_end(va);
+}
+
 /* Bounded wait on `cond` with a relative timeout.  Caller holds `mutex`.
  * Returns thrd_success when signalled, thrd_timeout when the timeout
  * elapsed, thrd_error otherwise.

@@ -6,6 +6,8 @@
 #include "render_state.h"
 
 #include <inttypes.h>
+#include <stdlib.h>
+#include <string.h>
 
 #ifdef ENABLE_RENDER_SERVER_WORKER_THREAD
 #include "c11/threads.h"
@@ -111,10 +113,15 @@ render_state_lookup_context(uint32_t ctx_id)
 
 #ifndef ENABLE_SAME_PROCESS_RENDER_SERVER
 static void
-render_state_cb_debug_logger(UNUSED enum virgl_log_level_flags log_level,
+render_state_cb_debug_logger(enum virgl_log_level_flags log_level,
                              const char *message,
                              UNUSED void* user_data)
 {
+   if (log_level == VIRGL_LOG_LEVEL_DEBUG) {
+      const char *level = getenv("VIRGL_LOG_LEVEL");
+      if (!level || strcmp(level, "debug"))
+         return;
+   }
    render_log("%s", message);
 }
 #endif

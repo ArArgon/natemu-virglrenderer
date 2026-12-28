@@ -100,7 +100,7 @@ npt_library_check_abi(void *mod, const char *prefix, const char *what)
               "refusing it", what, version, DXN_ABI_VERSION);
       return false;
    }
-   npt_log("%s library: directx-native ABI %u", what, version);
+   npt_log_debug("%s library: directx-native ABI %u", what, version);
    return true;
 }
 
@@ -281,8 +281,10 @@ npt_library_init(struct npt_d3d_library *lib)
       }
    }
 
-   lib->d3d12_module = npt_library_open("NPT_D3D12_LIBRARY_PATH",
-                                         NPT_D3D12_LIBRARY_DEFAULT);
+   /* A host that says it has no D3D12 has nothing to load. */
+   if (npt_capset_d3d12_override() != 0)
+      lib->d3d12_module = npt_library_open("NPT_D3D12_LIBRARY_PATH",
+                                            NPT_D3D12_LIBRARY_DEFAULT);
    if (lib->d3d12_module) {
       lib->pfn_D3D12CreateDevice =
          ((union { void *p; PFN_D3D12CreateDevice f; }){
@@ -328,15 +330,15 @@ npt_library_init(struct npt_d3d_library *lib)
 
    if (lib->d3d11_module) {
       const char *p = getenv("NPT_D3D11_LIBRARY_PATH");
-      npt_log("loaded D3D11 library: %s", p ? p : NPT_D3D11_LIBRARY_DEFAULT);
+      npt_log_debug("loaded D3D11 library: %s", p ? p : NPT_D3D11_LIBRARY_DEFAULT);
    }
    if (lib->dxgi_module) {
       const char *p = getenv("NPT_DXGI_LIBRARY_PATH");
-      npt_log("loaded DXGI library: %s", p ? p : NPT_DXGI_LIBRARY_DEFAULT);
+      npt_log_debug("loaded DXGI library: %s", p ? p : NPT_DXGI_LIBRARY_DEFAULT);
    }
    if (lib->d3d12_module) {
       const char *p = getenv("NPT_D3D12_LIBRARY_PATH");
-      npt_log("loaded D3D12 library: %s", p ? p : NPT_D3D12_LIBRARY_DEFAULT);
+      npt_log_debug("loaded D3D12 library: %s", p ? p : NPT_D3D12_LIBRARY_DEFAULT);
    }
 
 #ifdef __APPLE__

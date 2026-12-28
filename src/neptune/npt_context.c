@@ -1205,8 +1205,8 @@ npt_context_create(uint32_t ctx_id,
 
    list_inithead(&ctx->head);
 
-   npt_log("created Neptune context %u (%.*s)", ctx_id, (int)debug_len,
-           debug_name ? debug_name : "");
+   npt_log_debug("created Neptune context %u (%.*s)", ctx_id, (int)debug_len,
+                 debug_name ? debug_name : "");
 
    return ctx;
 
@@ -1258,7 +1258,7 @@ err_debug_name:
 void
 npt_context_destroy(struct npt_context *ctx)
 {
-   npt_log("destroying Neptune context %u", ctx->ctx_id);
+   npt_log_debug("destroying Neptune context %u", ctx->ctx_id);
 
    /* Stop the ring monitor before the rings so it can't touch a ring
     * mid-teardown. */

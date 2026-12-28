@@ -127,8 +127,8 @@ npt_get_capset(void *capset, UNUSED uint32_t flags)
       const long override = npt_capset_caps_override();
       if (override >= 0)
          c->caps_flags = (uint32_t)override;
-      npt_log("capset: wire=%u caps=0x%08x", c->wire_format_version,
-              c->caps_flags);
+      npt_log_debug("capset: wire=%u caps=0x%08x", c->wire_format_version,
+                    c->caps_flags);
    }
 
    return sizeof(struct virgl_renderer_capset_neptune);
@@ -155,7 +155,7 @@ npt_renderer_init(UNUSED uint32_t flags, const struct npt_renderer_callbacks *cb
    npt_state.cbs = cbs;
    npt_state.initialized = true;
 
-   npt_log("Neptune renderer initialized");
+   npt_log_debug("Neptune renderer initialized");
 
    return true;
 }
